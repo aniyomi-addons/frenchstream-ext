@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.ParsedAnimeHttpSource
+import eu.kanade.tachiyomi.lib.doodextractor.DoodExtractor
 import eu.kanade.tachiyomi.lib.filemoonextractor.FilemoonExtractor
 import eu.kanade.tachiyomi.lib.uqloadextractor.UqloadExtractor
 import eu.kanade.tachiyomi.lib.vidhideextractor.VidHideExtractor
@@ -290,6 +291,7 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
     private val uqloadExtractor by lazy { UqloadExtractor(client) }
     private val voeExtractor by lazy { VoeExtractor(client, headers) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
+    private val doodExtractor by lazy { DoodExtractor(client) }
 
     // fsvid (serveur « Premium ») est hotlink-protégé : sa page embed n'est
     // servie qu'avec le Referer du site FrenchStream et le cookie anti-bot.
@@ -343,6 +345,11 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
                 val extracted = when {
                     server == "uqload" || playerUrl.contains("uqload") ->
                         uqloadExtractor.videosFromUrl(playerUrl)
+                    // Lecteur « vidzy » du site depuis nov. 2026 : trakx.lol redirige
+                    // vers un miroir DoodStream (doply.net, playmogo.com…).
+                    playerUrl.contains("trakx.") || playerUrl.contains("/tokyo/") ||
+                        server == "dood" || playerUrl.contains("dood") ->
+                        doodExtractor.videosFromUrl(playerUrl, "DoodStream")
                     server == "voe" || playerUrl.contains("voe") ->
                         voeExtractor.videosFromUrl(playerUrl)
                     server == "vidzy" || playerUrl.contains("vidzy") ->
@@ -353,8 +360,6 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
                         voeExtractor.videosFromUrl(playerUrl)
                     server == "premium" || playerUrl.contains("fsvid") ->
                         vidHideExtractor.videosFromUrl(playerUrl) { "Premium - $it" }
-                    server == "dood" || playerUrl.contains("dood") || playerUrl.contains("tokyo") ->
-                        voeExtractor.videosFromUrl(playerUrl)
                     else -> emptyList()
                 }
                 videos.addAll(extracted)

@@ -20,7 +20,7 @@ Extension for [FrenchStream](https://fs18.lol), a French streaming website for f
 - Search by text
 - Films and series support with automatic detection
 - VF & VOSTFR language preference
-- Multiple video servers: Vidzy, Uqload, VOE, Netu, Premium
+- Multiple video servers: Premium (fsvid), DoodStream, Uqload, VOE
 - Episode info with titles from TMDB
 - Configurable base URL and preferred server
 
