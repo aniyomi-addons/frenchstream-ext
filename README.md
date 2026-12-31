@@ -17,7 +17,7 @@ Extension for [FrenchStream](https://fs18.lol), a French streaming website for f
 ### Features
 
 - Browse films and series catalog with pagination
-- Search by text
+- Search by text, with grouped series split into one entry per season
 - Films and series support with automatic detection
 - VF & VOSTFR language preference
 - Multiple video servers: Premium (fsvid), VOE, DoodStream, Uqload

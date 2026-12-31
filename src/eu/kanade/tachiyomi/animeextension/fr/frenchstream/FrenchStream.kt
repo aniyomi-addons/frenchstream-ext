@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.util.asJsoup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
@@ -128,9 +129,29 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
         val document = response.asJsoup()
         // Skip entries that didn't get a real URL — they would crash the related-mangas feature.
         val animes = document.select(searchAnimeSelector())
-            .map(::searchAnimeFromElement)
+            .flatMap { el ->
+                if (el.hasAttr("data-seasons")) seasonsFromGroup(el) else listOf(searchAnimeFromElement(el))
+            }
             .filter { it.url.length > 1 && it.title.isNotBlank() }
         return AnimesPage(animes, false)
+    }
+
+    // Grouped series ("Dexter - série"): one entry per season in data-seasons=[{n, l, p}].
+    private fun seasonsFromGroup(element: Element): List<SAnime> {
+        val raw = element.attr("data-seasons")
+        val seasons = runCatching { json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        val name = (element.selectFirst("div.search-title")?.text() ?: element.selectFirst("img")?.attr("alt").orEmpty())
+            .replace(SERIE_SUFFIX, "").trim()
+        return seasons.mapNotNull { s ->
+            val obj = s.jsonObject
+            val n = obj["n"]?.jsonPrimitive?.content?.toIntOrNull() ?: return@mapNotNull null
+            val link = obj["l"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            SAnime.create().apply {
+                url = if (link.startsWith("http")) "/" + link.substringAfter("//").substringAfter("/") else link
+                title = "$name - Saison $n"
+                thumbnail_url = obj["p"]?.jsonPrimitive?.content ?: element.selectFirst("img")?.absUrl("src")
+            }
+        }
     }
 
     // ============================== Filters ===============================
@@ -442,6 +463,7 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
     }
 
     companion object {
+        private val SERIE_SUFFIX = Regex("""\s*[-–—]\s*s[ée]rie\s*$""", RegexOption.IGNORE_CASE)
         private val VOE_MIRROR = Regex("""^https?://(?:[a-z]{12,}\.com|(?:[a-z0-9-]+\.)?voe\.sx)/e/""")
         private const val PREF_BASE_URL_KEY = "base_url"
         private const val DEFAULT_BASE_URL = "https://fs03.lol"
