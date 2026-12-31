@@ -339,12 +339,16 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
 
         selectedEntries.forEach { entry ->
             val server = entry.server
-            val playerUrl = entry.url
+            // trakx.lol n'est qu'un aiguillage (303) vers VOE, Byse ou DoodStream.
+            val playerUrl = if (entry.url.contains("trakx.")) resolveTrakx(entry.url) else entry.url
 
             try {
                 val extracted = when {
                     server == "uqload" || playerUrl.contains("uqload") ->
                         uqloadExtractor.videosFromUrl(playerUrl)
+                    playerUrl.contains("byse") -> emptyList() // non gere
+                    VOE_MIRROR.containsMatchIn(playerUrl) ->
+                        voeExtractor.videosFromUrl(playerUrl)
                     // Lecteur « vidzy » du site depuis nov. 2026 : trakx.lol redirige
                     // vers un miroir DoodStream (doply.net, playmogo.com…).
                     playerUrl.contains("trakx.") || playerUrl.contains("/tokyo/") ||
@@ -369,6 +373,14 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
 
         return videos
     }
+
+    private val noRedirectClient by lazy { client.newBuilder().followRedirects(false).build() }
+
+    private fun resolveTrakx(url: String): String = runCatching {
+        noRedirectClient.newCall(GET(url, headers.newBuilder().set("Referer", "$baseUrl/").build())).execute().use { r ->
+            r.header("Location")?.let { r.request.url.resolve(it)?.toString() }
+        }
+    }.getOrNull() ?: url
 
     override fun videoListSelector(): String = throw UnsupportedOperationException()
 
@@ -430,6 +442,7 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
     }
 
     companion object {
+        private val VOE_MIRROR = Regex("""^https?://(?:[a-z]{12,}\.com|(?:[a-z0-9-]+\.)?voe\.sx)/e/""")
         private const val PREF_BASE_URL_KEY = "base_url"
         private const val DEFAULT_BASE_URL = "https://fs03.lol"
         private const val PREF_LANG_KEY = "preferred_lang"
