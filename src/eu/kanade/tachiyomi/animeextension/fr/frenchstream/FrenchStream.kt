@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.lib.voeextractor.VoeExtractor
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.util.asJsoup
+import eu.kanade.tachiyomi.util.parallelCatchingFlatMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -33,6 +34,7 @@ import org.jsoup.nodes.Element
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.util.concurrent.TimeUnit
 
 class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
 
@@ -317,9 +319,10 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
     // fsvid (serveur « Premium ») est hotlink-protégé : sa page embed n'est
     // servie qu'avec le Referer du site FrenchStream et le cookie anti-bot.
     // Vidzy (public) accepte ces mêmes en-têtes sans souci.
+    // Délai plafonné : quand fsvid est en panne, Cloudflare ne répond 522 qu'après ~20 s.
     private val vidHideExtractor by lazy {
         VidHideExtractor(
-            client,
+            client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build(),
             headers.newBuilder()
                 .set("Referer", "$baseUrl/")
                 .set("Cookie", "fsschal=1")
@@ -356,39 +359,35 @@ class FrenchStream : ParsedAnimeHttpSource(), ConfigurableAnimeSource {
             allEntries
         }
 
-        val videos = mutableListOf<Video>()
-
-        selectedEntries.forEach { entry ->
+        // Players are queried in parallel: a dead host (fsvid answers 522 after ~20 s)
+        // must not delay the working ones.
+        val videos = selectedEntries.parallelCatchingFlatMap { entry ->
             val server = entry.server
             // trakx.lol n'est qu'un aiguillage (303) vers VOE, Byse ou DoodStream.
             val playerUrl = if (entry.url.contains("trakx.")) resolveTrakx(entry.url) else entry.url
 
-            try {
-                val extracted = when {
-                    server == "uqload" || playerUrl.contains("uqload") ->
-                        uqloadExtractor.videosFromUrl(playerUrl)
-                    playerUrl.contains("byse") -> emptyList() // non gere
-                    VOE_MIRROR.containsMatchIn(playerUrl) ->
-                        voeExtractor.videosFromUrl(playerUrl)
-                    // Lecteur « vidzy » du site depuis nov. 2026 : trakx.lol redirige
-                    // vers un miroir DoodStream (doply.net, playmogo.com…).
-                    playerUrl.contains("trakx.") || playerUrl.contains("/tokyo/") ||
-                        server == "dood" || playerUrl.contains("dood") ->
-                        doodExtractor.videosFromUrl(playerUrl, "DoodStream")
-                    server == "voe" || playerUrl.contains("voe") ->
-                        voeExtractor.videosFromUrl(playerUrl)
-                    server == "vidzy" || playerUrl.contains("vidzy") ->
-                        vidHideExtractor.videosFromUrl(playerUrl) { "$server - $it" }
-                    server == "netu" && playerUrl.contains("filemoon") ->
-                        filemoonExtractor.videosFromUrl(playerUrl)
-                    server == "netu" || playerUrl.contains("kakaflix") || playerUrl.contains("kokoflix") ->
-                        voeExtractor.videosFromUrl(playerUrl)
-                    server == "premium" || playerUrl.contains("fsvid") ->
-                        vidHideExtractor.videosFromUrl(playerUrl) { "Premium - $it" }
-                    else -> emptyList()
-                }
-                videos.addAll(extracted)
-            } catch (_: Exception) {
+            when {
+                server == "uqload" || playerUrl.contains("uqload") ->
+                    uqloadExtractor.videosFromUrl(playerUrl)
+                playerUrl.contains("byse") -> emptyList() // non gere
+                VOE_MIRROR.containsMatchIn(playerUrl) ->
+                    voeExtractor.videosFromUrl(playerUrl)
+                // Lecteur « vidzy » du site depuis nov. 2026 : trakx.lol redirige
+                // vers un miroir DoodStream (doply.net, playmogo.com…).
+                playerUrl.contains("trakx.") || playerUrl.contains("/tokyo/") ||
+                    server == "dood" || playerUrl.contains("dood") ->
+                    doodExtractor.videosFromUrl(playerUrl, "DoodStream")
+                server == "voe" || playerUrl.contains("voe") ->
+                    voeExtractor.videosFromUrl(playerUrl)
+                server == "vidzy" || playerUrl.contains("vidzy") ->
+                    vidHideExtractor.videosFromUrl(playerUrl) { "$server - $it" }
+                server == "netu" && playerUrl.contains("filemoon") ->
+                    filemoonExtractor.videosFromUrl(playerUrl)
+                server == "netu" || playerUrl.contains("kakaflix") || playerUrl.contains("kokoflix") ->
+                    voeExtractor.videosFromUrl(playerUrl)
+                server == "premium" || playerUrl.contains("fsvid") ->
+                    vidHideExtractor.videosFromUrl(playerUrl) { "Premium - $it" }
+                else -> emptyList()
             }
         }
 
